@@ -47,12 +47,20 @@ object OnlineCoverFetcher {
         val cleaned = cleanTitleForSearch(rawTitle)
         if (cleaned.isBlank()) return null
 
-        val coverUrl = searchAniList(cleaned)
-            ?: searchMangaDex(cleaned)
-            ?: searchJikan(cleaned)
-            ?: return null
+        val providers = listOf(
+            { searchAniList(cleaned) },
+            { searchMangaDex(cleaned) },
+            { searchJikan(cleaned) }
+        )
 
-        return downloadCoverBytes(coverUrl)
+        for (search in providers) {
+            val url = search() ?: continue
+            val bytes = downloadCoverBytes(url)
+            if (bytes != null && bytes.isNotEmpty()) {
+                return bytes
+            }
+        }
+        return null
     }
 
     private fun searchAniList(cleanedTitle: String): String? {

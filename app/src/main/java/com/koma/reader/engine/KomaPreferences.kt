@@ -132,6 +132,6 @@ class KomaPreferences(context: Context) {
         private const val KEY_DEFAULT_MODE = "default_reading_mode"
         private const val KEY_AUTO_FETCH_COVERS = "auto_fetch_covers"
         private const val KEY_COVER_NEGATIVE_CACHE = "cover_negative_cache"
-        private const val COVER_NEGATIVE_COOLDOWN_MS = 6L * 60L * 60L * 1000L // 6 hours
+        private const val COVER_NEGATIVE_COOLDOWN_MS = 15L * 60L * 1000L // 15 minutes
     }
 }

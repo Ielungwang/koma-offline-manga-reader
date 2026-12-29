@@ -87,6 +87,17 @@ object CoverCache {
         return File(coversDir(context), "local_$key.jpg")
     }
 
+    private fun isValidImageFile(file: File): Boolean {
+        if (!file.exists() || file.length() <= 0L) return false
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+            opts.outWidth > 0 && opts.outHeight > 0
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun getBestCachedCover(
         context: Context,
         seriesId: String,
@@ -94,14 +105,13 @@ object CoverCache {
     ): File? {
         if (!hasExplicitLocalCover) {
             val online = onlineCoverFile(context, seriesId)
-            if (online.exists() && online.length() > 0L) return online
+            if (isValidImageFile(online)) return online
         }
         return null
     }
 
     fun hasOnlineCover(context: Context, seriesId: String): Boolean {
-        val file = onlineCoverFile(context, seriesId)
-        return file.exists() && file.length() > 0L
+        return isValidImageFile(onlineCoverFile(context, seriesId))
     }
 
     fun saveOnlineCover(
@@ -111,31 +121,12 @@ object CoverCache {
     ): File? {
         if (imageBytes.isEmpty()) return null
         val outFile = onlineCoverFile(context, seriesId)
-        val bitmap = decodeDownscaled(imageBytes, ONLINE_MAX_WIDTH) ?: return null
-        return try {
-            FileOutputStream(outFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, fos)
-            }
-            outFile
-        } catch (_: Throwable) {
-            outFile.delete()
-            null
-        } finally {
-            bitmap.recycle()
-        }
+        val savedPath = writeDownscaled(outFile, imageBytes, ONLINE_MAX_WIDTH) ?: return null
+        return File(savedPath)
     }
 
     fun deleteOnlineCover(context: Context, seriesId: String) {
         runCatching { onlineCoverFile(context, seriesId).delete() }
-    }
-
-    fun clearOnlineCovers(context: Context) {
-        val dir = coversDir(context)
-        dir.listFiles()?.forEach { file ->
-            if (file.isFile && file.name.startsWith("online_")) {
-                runCatching { file.delete() }
-            }
-        }
     }
 
     fun getOrCreateCoverPath(
@@ -148,7 +139,7 @@ object CoverCache {
         // 1. Explicit local folder cover.* / folder.* always takes top priority
         if (explicitCoverUri != null) {
             val outFile = explicitCoverFile(context, seriesId, explicitCoverUri, explicitCoverLastModified)
-            if (outFile.exists() && outFile.length() > 0L) {
+            if (isValidImageFile(outFile)) {
                 return outFile.absolutePath
             }
             val bytes = try {
@@ -167,14 +158,14 @@ object CoverCache {
 
         // 2. Cached online cover thumbnail (if already fetched previously)
         val online = onlineCoverFile(context, seriesId)
-        if (online.exists() && online.length() > 0L) {
+        if (isValidImageFile(online)) {
             return online.absolutePath
         }
 
         // 3. Fallback: Page 1 of the first naturally-sorted CBZ/ZIP chapter
         if (firstChapterUri == null) return null
         val fallbackFile = localFallbackFile(context, seriesId, firstChapterUri)
-        if (fallbackFile.exists() && fallbackFile.length() > 0L) {
+        if (isValidImageFile(fallbackFile)) {
             return fallbackFile.absolutePath
         }
 
@@ -192,13 +183,19 @@ object CoverCache {
 
     private fun writeDownscaled(outFile: File, imageBytes: ByteArray, maxWidth: Int): String? {
         val bitmap = decodeDownscaled(imageBytes, maxWidth) ?: return null
+        val tmpFile = File(outFile.parentFile, "${outFile.name}.tmp")
         return try {
-            FileOutputStream(outFile).use { fos ->
+            FileOutputStream(tmpFile).use { fos ->
                 bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, fos)
+                fos.flush()
+            }
+            if (!tmpFile.renameTo(outFile)) {
+                tmpFile.copyTo(outFile, overwrite = true)
+                tmpFile.delete()
             }
             outFile.absolutePath
         } catch (_: Throwable) {
-            outFile.delete()
+            runCatching { tmpFile.delete() }
             null
         } finally {
             bitmap.recycle()

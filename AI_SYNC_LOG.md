@@ -31,3 +31,8 @@
 - **Persistent Covers & `cover.*`/`folder.*` Priority (`CoverCache.kt`, `ImageEntryFilter.kt`, `LibraryScanner.kt`, `KomaViewModel.kt`):** Moved cover storage permanently from `cacheDir/covers` to `filesDir/covers` (with one-time legacy migration), added `folder.*` cover recognition, keyed explicit local covers with `lastModified` for instant invalidation on replacement, and preserved/incremented `coverRevision` on refresh.
 - **Removed Incomplete Warnings (`Models.kt`, `ChapterDeduplicator.kt`, `SeriesDetailScreen.kt`, `ReaderScreen.kt`):** Removed "May be incomplete" warnings from Series Detail and Reader while preserving all 4 non-destructive chapter deduplication rules.
 - **Golden Tests:** Updated `KomaGoldenTest.kt` (`golden22`–`golden24`, 24 total tests) covering title formatting, `cover.*`/`folder.*` matching, and `PageBitmapCache.computeTilePlan`.
+
+## v1.0.4 — Cover Thumbnail Stability
+- **Non-Destructive Cover Refresh (`KomaViewModel.kt`):** Removed `CoverCache.clearOnlineCovers` from `refreshOnlineCovers()` so already-saved covers are never deleted, reverted to Page 1, or swapped on refresh — only series missing a local or saved online cover are fetched; increased fetch pacing to `500ms`.
+- **Atomic Writes & Bounds Validation (`CoverCache.kt`):** Made `writeDownscaled` / `saveOnlineCover` atomic via `.tmp` write + rename and added fast `BitmapFactory` bounds validation (`isValidImageFile`) so corrupt/0-byte files are treated as missing.
+- **Provider Download Fallback & Faster Cooldown (`OnlineCoverFetcher.kt`, `KomaPreferences.kt`):** Updated `fetchCoverBytesForTitle` to attempt search + image download per provider (AniList -> MangaDex -> Jikan) before falling back, and shortened negative-cache cooldown from 6 hours to 15 minutes.

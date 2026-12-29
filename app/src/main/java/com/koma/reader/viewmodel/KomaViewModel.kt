@@ -169,11 +169,9 @@ class KomaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshOnlineCovers() {
-        val context = getApplication<Application>()
         coverFetchJob?.cancel()
         coverFetchJob = viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                CoverCache.clearOnlineCovers(context)
                 prefs.clearCoverNegativeCache()
             }
             val current = _uiState.value.allSeries
@@ -382,6 +380,6 @@ class KomaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        private const val COVER_FETCH_PACE_MS = 300L
+        private const val COVER_FETCH_PACE_MS = 500L
     }
 }
