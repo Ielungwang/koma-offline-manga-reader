@@ -49,6 +49,7 @@ import com.koma.reader.model.ChapterItem
 import com.koma.reader.model.SeriesItem
 import com.koma.reader.ui.components.LocalCoverImage
 import com.koma.reader.ui.theme.AccentLavender
+import com.koma.reader.ui.theme.ActiveTabPill
 import com.koma.reader.ui.theme.AppBackground
 import com.koma.reader.ui.theme.DividerSubtle
 import com.koma.reader.ui.theme.TextMuted
@@ -81,22 +82,20 @@ fun SeriesDetailScreen(
         // Header with blurred cover backdrop
         item(key = "series_header") {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(276.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 LocalCoverImage(
                     coverPath = series.cachedCoverPath,
                     contentDescription = null,
                     modifier = Modifier
-                        .fillMaxSize()
+                        .matchParentSize()
                         .blur(18.dp)
                 )
 
                 // Dark scrim + bottom fade into AppBackground
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .matchParentSize()
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
@@ -110,8 +109,9 @@ fun SeriesDetailScreen(
 
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
                         .statusBarsPadding()
+                        .padding(bottom = 16.dp)
                 ) {
                     IconButton(
                         onClick = onBack,
@@ -153,6 +153,23 @@ fun SeriesDetailScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 lineHeight = 25.sp
                             )
+                            if (!series.sourceLabel.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(ActiveTabPill)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = series.sourceLabel,
+                                        color = AccentLavender,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             Text(
                                 text = "${series.unreadCount} unread · ${series.totalChapters} chapters",
                                 color = TextSecondary,

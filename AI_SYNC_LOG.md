@@ -10,3 +10,8 @@
 - **UI & Spec:** Implemented exact color palette (`#14151E`, `#1C1D28`, `#353252`, `#C4B5FD`, `#222433`, `#000000`), strictly 2 bottom nav tabs (`Library` and `Updates`), 2-column 2:3 cover grid, Series Detail with blurred cover backdrop and descending chapters, and full-screen `#000000` Reader with Vertical (0px gap) default mode plus Paged (RTL) and Paged (LTR).
 - **Verification:** Added 10 synthetic golden test cases in `KomaGoldenTest.kt` and `scripts/verify_all.sh`.
 - **Workflow & Skills:** Added `AGENTS.md` (`workflow-sync: v1-4role-10refs`), `.agents/agents/` (`worker`, `checker`, `ref-verifier`), and `.agents/skills/` (`connectgit`, `push`, `pull`).
+
+## v1.0.1 — Multi-Source Nested Folder Scanning
+- **Recursive SAF Traversal:** Updated `LibraryScanner` to recursively traverse subfolders up to `MAX_SCAN_DEPTH = 4` (skipping `.` hidden folders and `*_tmp` Mihon temporary folders), supporting multi-source layouts like `Mihon/downloads/<Source>/<Series>/*.cbz` alongside flat, single-folder, and mixed layouts.
+- **Source Label & Distinct IDs:** Added optional `SeriesItem.sourceLabel` populated with the parent source folder name for nested series while preserving unique per-folder `documentId` IDs so identically named series across different sources never collide; displayed `sourceLabel` as a subtle pill in `SeriesDetailScreen`.
+- **Golden Tests:** Added deterministic JVM unit tests in `KomaGoldenTest.kt` covering multi-source Mihon layouts, mixed-depth + `.` / `*_tmp` filtering, and same-title series across distinct sources.

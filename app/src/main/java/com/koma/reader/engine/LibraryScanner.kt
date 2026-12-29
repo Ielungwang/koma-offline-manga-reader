@@ -8,22 +8,31 @@ import com.koma.reader.model.SeriesItem
 
 /**
  * Fast SAF library scanner using DocumentsContract queries.
- * - Each subfolder containing .cbz/.zip files becomes a Series.
- * - Fallback: if the selected root folder directly contains .cbz/.zip files
- *   (and no subfolders with archives), the root folder itself becomes a single Series.
+ * Recursively traverses subfolders up to [MAX_SCAN_DEPTH] (4) levels deep, supporting:
+ * - Multi-source nested layouts (e.g., Mihon/downloads/<Source>/<Series>/Chapter.cbz)
+ * - Flat layouts (e.g., Manga/<Series>/Chapter.cbz)
+ * - Single-folder layouts (Chapter.cbz directly inside selected root)
+ * - Mixed layouts (series at multiple depths)
  */
 object LibraryScanner {
 
-    private data class DocNode(
+    const val MAX_SCAN_DEPTH = 4
+
+    data class ScanNode(
         val documentId: String,
         val displayName: String,
-        val mimeType: String,
-        val lastModified: Long,
-        val sizeBytes: Long
-    ) {
-        val isDirectory: Boolean
-            get() = mimeType == DocumentsContract.Document.MIME_TYPE_DIR
-    }
+        val isDirectory: Boolean,
+        val lastModified: Long = 0L,
+        val sizeBytes: Long = 0L
+    )
+
+    data class DiscoveredSeriesFolder(
+        val folderDocId: String,
+        val title: String,
+        val sourceLabel: String?,
+        val explicitCoverNode: ScanNode?,
+        val archives: List<ScanNode>
+    )
 
     private val PROJECTION = arrayOf(
         DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -41,94 +50,120 @@ object LibraryScanner {
         lastReadPages: Map<String, Int>
     ): List<SeriesItem> {
         val rootDocId = DocumentsContract.getTreeDocumentId(rootTreeUri)
-        val rootChildren = queryChildren(context, rootTreeUri, rootDocId)
+        val discovered = discoverSeriesFolders(
+            rootDocId = rootDocId,
+            rootDisplayName = rootDisplayName,
+            maxDepth = MAX_SCAN_DEPTH
+        ) { parentDocId ->
+            queryChildren(context, rootTreeUri, parentDocId)
+        }
 
-        val seriesList = mutableListOf<SeriesItem>()
-
-        // 1. Scan subfolders -> each subfolder with .cbz/.zip becomes a Series
-        val subfolders = rootChildren
-            .filter { it.isDirectory && !it.displayName.startsWith(".") }
-            .sortedWith { a, b -> NaturalSort.compareNatural(a.displayName, b.displayName) }
-
-        for (folder in subfolders) {
-            val series = buildSeriesFromFolder(
+        return discovered.map { folder ->
+            buildSeriesItem(
                 context = context,
                 rootTreeUri = rootTreeUri,
-                folderDocId = folder.documentId,
-                folderTitle = folder.displayName,
+                folder = folder,
                 readChapterIds = readChapterIds,
                 lastReadPages = lastReadPages
             )
-            if (series != null) {
-                seriesList.add(series)
-            }
         }
-
-        // 2. Fallback: if no subfolders had archives, check if root folder itself holds archives
-        if (seriesList.isEmpty()) {
-            val directSeries = buildSeriesFromNodes(
-                context = context,
-                rootTreeUri = rootTreeUri,
-                folderDocId = rootDocId,
-                folderTitle = rootDisplayName.ifBlank { "Manga Library" },
-                children = rootChildren,
-                readChapterIds = readChapterIds,
-                lastReadPages = lastReadPages
-            )
-            if (directSeries != null) {
-                seriesList.add(directSeries)
-            }
-        }
-
-        return seriesList
     }
 
-    private fun buildSeriesFromFolder(
-        context: Context,
-        rootTreeUri: Uri,
-        folderDocId: String,
-        folderTitle: String,
-        readChapterIds: Set<String>,
-        lastReadPages: Map<String, Int>
-    ): SeriesItem? {
-        val children = queryChildren(context, rootTreeUri, folderDocId)
-        return buildSeriesFromNodes(
-            context = context,
-            rootTreeUri = rootTreeUri,
-            folderDocId = folderDocId,
-            folderTitle = folderTitle,
-            children = children,
-            readChapterIds = readChapterIds,
-            lastReadPages = lastReadPages
+    /**
+     * Pure recursive folder discovery helper (testable on JVM without Android mocks).
+     * Any folder directly containing .cbz/.zip archives becomes a Series.
+     * Skips hidden folders (starting with ".") and Mihon temporary folders (ending with "_tmp").
+     */
+    internal fun discoverSeriesFolders(
+        rootDocId: String,
+        rootDisplayName: String,
+        maxDepth: Int = MAX_SCAN_DEPTH,
+        listChildren: (parentDocId: String) -> List<ScanNode>
+    ): List<DiscoveredSeriesFolder> {
+        val results = mutableListOf<DiscoveredSeriesFolder>()
+        val visited = HashSet<String>()
+
+        fun traverse(
+            folderDocId: String,
+            folderName: String,
+            parentFolderName: String?,
+            depth: Int
+        ) {
+            if (!visited.add(folderDocId)) return
+
+            val children = listChildren(folderDocId)
+            val archives = children
+                .filter { !it.isDirectory && ImageEntryFilter.isArchiveFileName(it.displayName) }
+                .sortedWith { a, b -> NaturalSort.compareNatural(a.displayName, b.displayName) }
+
+            if (archives.isNotEmpty()) {
+                val explicitCover = children.firstOrNull {
+                    !it.isDirectory && ImageEntryFilter.isExplicitCoverFileName(it.displayName)
+                }
+                val title = if (depth == 0) {
+                    folderName.ifBlank { "Manga Library" }
+                } else {
+                    folderName
+                }
+                results.add(
+                    DiscoveredSeriesFolder(
+                        folderDocId = folderDocId,
+                        title = title,
+                        sourceLabel = if (depth >= 2) parentFolderName else null,
+                        explicitCoverNode = explicitCover,
+                        archives = archives
+                    )
+                )
+            }
+
+            if (depth >= maxDepth) return
+
+            val subfolders = children
+                .filter { it.isDirectory && isScannableFolderName(it.displayName) }
+                .sortedWith { a, b -> NaturalSort.compareNatural(a.displayName, b.displayName) }
+
+            for (sub in subfolders) {
+                traverse(
+                    folderDocId = sub.documentId,
+                    folderName = sub.displayName,
+                    parentFolderName = if (depth >= 1) folderName else null,
+                    depth = depth + 1
+                )
+            }
+        }
+
+        traverse(
+            folderDocId = rootDocId,
+            folderName = rootDisplayName,
+            parentFolderName = null,
+            depth = 0
         )
+
+        return results
     }
 
-    private fun buildSeriesFromNodes(
+    internal fun isScannableFolderName(name: String): Boolean {
+        if (name.isBlank()) return false
+        if (name.startsWith(".")) return false
+        if (name.endsWith("_tmp", ignoreCase = true)) return false
+        return true
+    }
+
+    private fun buildSeriesItem(
         context: Context,
         rootTreeUri: Uri,
-        folderDocId: String,
-        folderTitle: String,
-        children: List<DocNode>,
+        folder: DiscoveredSeriesFolder,
         readChapterIds: Set<String>,
         lastReadPages: Map<String, Int>
-    ): SeriesItem? {
-        val archives = children
-            .filter { !it.isDirectory && ImageEntryFilter.isArchiveFileName(it.displayName) }
-            .sortedWith { a, b -> NaturalSort.compareNatural(a.displayName, b.displayName) }
-
-        if (archives.isEmpty()) return null
-
-        val explicitCoverNode = children.firstOrNull {
-            !it.isDirectory && ImageEntryFilter.isExplicitCoverFileName(it.displayName)
-        }
-        val explicitCoverUri = explicitCoverNode?.let {
+    ): SeriesItem {
+        val explicitCoverUri = folder.explicitCoverNode?.let {
             DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, it.documentId)
         }
 
-        val folderUri = DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, folderDocId)
+        val folderUri = DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, folder.folderDocId)
         val seriesId = folderUri.toString()
 
-        val chapters = archives.map { node ->
+        val chapters = folder.archives.map { node ->
             val docUri = DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, node.documentId)
             val chapterId = docUri.toString()
             ChapterItem(
@@ -156,8 +191,9 @@ object LibraryScanner {
 
         return SeriesItem(
             id = seriesId,
-            title = folderTitle,
+            title = folder.title,
             folderUriString = folderUri.toString(),
+            sourceLabel = folder.sourceLabel,
             explicitCoverUriString = explicitCoverUri?.toString(),
             cachedCoverPath = cachedCoverPath,
             chapters = chapters,
@@ -169,9 +205,9 @@ object LibraryScanner {
         context: Context,
         rootTreeUri: Uri,
         parentDocId: String
-    ): List<DocNode> {
+    ): List<ScanNode> {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(rootTreeUri, parentDocId)
-        val list = mutableListOf<DocNode>()
+        val list = mutableListOf<ScanNode>()
         try {
             context.contentResolver.query(childrenUri, PROJECTION, null, null, null)?.use { cursor ->
                 val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
@@ -186,7 +222,15 @@ object LibraryScanner {
                     val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) ?: "" else ""
                     val mod = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
                     val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
-                    list.add(DocNode(docId, name, mime, mod, size))
+                    list.add(
+                        ScanNode(
+                            documentId = docId,
+                            displayName = name,
+                            isDirectory = mime == DocumentsContract.Document.MIME_TYPE_DIR,
+                            lastModified = mod,
+                            sizeBytes = size
+                        )
+                    )
                 }
             }
         } catch (_: SecurityException) {

@@ -1,6 +1,8 @@
 package com.koma.reader
 
 import com.koma.reader.engine.ImageEntryFilter
+import com.koma.reader.engine.LibraryScanner
+import com.koma.reader.engine.LibraryScanner.ScanNode
 import com.koma.reader.engine.NaturalSort
 import com.koma.reader.engine.SeekableCbzReader
 import com.koma.reader.model.ChapterItem
@@ -279,5 +281,119 @@ class KomaGoldenTest {
                 reader.pageNames
             )
         }
+    }
+
+    @Test
+    fun golden11_multiSourceMihonNestedLayoutDiscoversAllSeriesWithSourceLabel() {
+        val tree = mapOf(
+            "downloads" to listOf(
+                ScanNode("downloads/Asura Scans", "Asura Scans", isDirectory = true),
+                ScanNode("downloads/MangaDex", "MangaDex", isDirectory = true),
+                ScanNode("downloads/Comix (EN)", "Comix (EN)", isDirectory = true)
+            ),
+            "downloads/Asura Scans" to listOf(
+                ScanNode("downloads/Asura Scans/Series A", "Series A", isDirectory = true)
+            ),
+            "downloads/Asura Scans/Series A" to listOf(
+                ScanNode("downloads/Asura Scans/Series A/cover.jpg", "cover.jpg", isDirectory = false),
+                ScanNode("downloads/Asura Scans/Series A/Chapter 22.cbz", "Chapter 22.cbz", isDirectory = false),
+                ScanNode("downloads/Asura Scans/Series A/Chapter 2.cbz", "Chapter 2.cbz", isDirectory = false)
+            ),
+            "downloads/MangaDex" to listOf(
+                ScanNode("downloads/MangaDex/Series B", "Series B", isDirectory = true)
+            ),
+            "downloads/MangaDex/Series B" to listOf(
+                ScanNode("downloads/MangaDex/Series B/Ch 01.zip", "Ch 01.zip", isDirectory = false)
+            ),
+            "downloads/Comix (EN)" to listOf(
+                ScanNode("downloads/Comix (EN)/Series C", "Series C", isDirectory = true)
+            ),
+            "downloads/Comix (EN)/Series C" to listOf(
+                ScanNode("downloads/Comix (EN)/Series C/Vol 1.cbz", "Vol 1.cbz", isDirectory = false)
+            )
+        )
+
+        val discovered = LibraryScanner.discoverSeriesFolders("downloads", "downloads") { id ->
+            tree[id].orEmpty()
+        }
+
+        assertEquals(3, discovered.size)
+        assertEquals(listOf("Series A", "Series C", "Series B"), discovered.map { it.title })
+        assertEquals(listOf("Asura Scans", "Comix (EN)", "MangaDex"), discovered.map { it.sourceLabel })
+        assertEquals("cover.jpg", discovered[0].explicitCoverNode?.displayName)
+        assertEquals(listOf("Chapter 2.cbz", "Chapter 22.cbz"), discovered[0].archives.map { it.displayName })
+    }
+
+    @Test
+    fun golden12_mixedDepthLayoutAndIgnoresHiddenAndTmpFolders() {
+        val tree = mapOf(
+            "root" to listOf(
+                ScanNode("root/Flat Series", "Flat Series", isDirectory = true),
+                ScanNode("root/Aqua Manga", "Aqua Manga", isDirectory = true),
+                ScanNode("root/.hidden_source", ".hidden_source", isDirectory = true),
+                ScanNode("root/Downloading_tmp", "Downloading_tmp", isDirectory = true)
+            ),
+            "root/Flat Series" to listOf(
+                ScanNode("root/Flat Series/Ch 1.cbz", "Ch 1.cbz", isDirectory = false)
+            ),
+            "root/Aqua Manga" to listOf(
+                ScanNode("root/Aqua Manga/Nested Series", "Nested Series", isDirectory = true),
+                ScanNode("root/Aqua Manga/Partial_TMP", "Partial_TMP", isDirectory = true)
+            ),
+            "root/Aqua Manga/Nested Series" to listOf(
+                ScanNode("root/Aqua Manga/Nested Series/Ch 5.cbz", "Ch 5.cbz", isDirectory = false)
+            ),
+            "root/Aqua Manga/Partial_TMP" to listOf(
+                ScanNode("root/Aqua Manga/Partial_TMP/Ch 6.cbz", "Ch 6.cbz", isDirectory = false)
+            ),
+            "root/.hidden_source" to listOf(
+                ScanNode("root/.hidden_source/Ghost.cbz", "Ghost.cbz", isDirectory = false)
+            ),
+            "root/Downloading_tmp" to listOf(
+                ScanNode("root/Downloading_tmp/Temp.cbz", "Temp.cbz", isDirectory = false)
+            )
+        )
+
+        val discovered = LibraryScanner.discoverSeriesFolders("root", "root") { id ->
+            tree[id].orEmpty()
+        }
+
+        assertEquals(2, discovered.size)
+        val byTitle = discovered.associateBy { it.title }
+        assertTrue("Flat Series" in byTitle)
+        assertTrue("Nested Series" in byTitle)
+        assertEquals(null, byTitle["Flat Series"]?.sourceLabel)
+        assertEquals("Aqua Manga", byTitle["Nested Series"]?.sourceLabel)
+    }
+
+    @Test
+    fun golden13_sameSeriesTitleAcrossTwoSourcesRemainsDistinct() {
+        val tree = mapOf(
+            "downloads" to listOf(
+                ScanNode("downloads/Asura Scans", "Asura Scans", isDirectory = true),
+                ScanNode("downloads/MangaFire", "MangaFire", isDirectory = true)
+            ),
+            "downloads/Asura Scans" to listOf(
+                ScanNode("downloads/Asura Scans/Solo Leveling", "Solo Leveling", isDirectory = true)
+            ),
+            "downloads/Asura Scans/Solo Leveling" to listOf(
+                ScanNode("downloads/Asura Scans/Solo Leveling/Ch 1.cbz", "Ch 1.cbz", isDirectory = false)
+            ),
+            "downloads/MangaFire" to listOf(
+                ScanNode("downloads/MangaFire/Solo Leveling", "Solo Leveling", isDirectory = true)
+            ),
+            "downloads/MangaFire/Solo Leveling" to listOf(
+                ScanNode("downloads/MangaFire/Solo Leveling/Ch 2.cbz", "Ch 2.cbz", isDirectory = false)
+            )
+        )
+
+        val discovered = LibraryScanner.discoverSeriesFolders("downloads", "downloads") { id ->
+            tree[id].orEmpty()
+        }
+
+        assertEquals(2, discovered.size)
+        assertEquals(2, discovered.map { it.folderDocId }.toSet().size)
+        assertEquals(listOf("Asura Scans", "MangaFire"), discovered.map { it.sourceLabel })
+        assertEquals(listOf("Solo Leveling", "Solo Leveling"), discovered.map { it.title })
     }
 }

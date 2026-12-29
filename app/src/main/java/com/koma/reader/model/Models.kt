@@ -38,6 +38,7 @@ data class SeriesItem(
     val id: String,
     val title: String,
     val folderUriString: String,
+    val sourceLabel: String? = null,
     val explicitCoverUriString: String? = null,
     val cachedCoverPath: String? = null,
     val chapters: List<ChapterItem> = emptyList(), // Naturally sorted ascending (Ch 1, Ch 2, ...)
