@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Koma" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/koma_background</item>
+        <item name="android:statusBarColor">@color/koma_background</item>
+        <item name="android:navigationBarColor">@color/koma_nav_bar</item>
+        <item name="android:colorPrimary">@color/koma_accent</item>
+    </style>
+
+    <color name="koma_background">#14151E</color>
+    <color name="koma_nav_bar">#1C1D28</color>
+    <color name="koma_accent">#C4B5FD</color>
+</resources>

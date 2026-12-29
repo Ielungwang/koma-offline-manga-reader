@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized manga panel grid & Koma mark in #C4B5FD -->
+    <path
+        android:fillColor="#353252"
+        android:pathData="M30,26h48c3.3,0 6,2.7 6,6v44c0,3.3 -2.7,6 -6,6h-48c-3.3,0 -6,-2.7 -6,-6v-44c0,-3.3 2.7,-6 6,-6z" />
+    <path
+        android:fillColor="#C4B5FD"
+        android:pathData="M34,32h18v24h-18z" />
+    <path
+        android:fillColor="#C4B5FD"
+        android:pathData="M56,32h18v14h-18z" />
+    <path
+        android:fillColor="#E9E5FF"
+        android:pathData="M56,50h18v26h-18z" />
+    <path
+        android:fillColor="#E9E5FF"
+        android:pathData="M34,60h18v16h-18z" />
+</vector>
