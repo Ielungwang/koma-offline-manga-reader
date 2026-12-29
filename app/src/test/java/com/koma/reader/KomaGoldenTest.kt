@@ -6,6 +6,7 @@ import com.koma.reader.engine.LibraryScanner
 import com.koma.reader.engine.LibraryScanner.ScanNode
 import com.koma.reader.engine.NaturalSort
 import com.koma.reader.engine.OnlineCoverFetcher
+import com.koma.reader.engine.PageBitmapCache
 import com.koma.reader.engine.SeekableCbzReader
 import com.koma.reader.model.ChapterItem
 import com.koma.reader.model.UpdateEntry
@@ -521,22 +522,45 @@ class KomaGoldenTest {
     }
 
     @Test
-    fun golden22_incompleteChapterReminderFlagsSmallAndSplitChapters() {
-        val chapters = listOf(
-            ChapterItem("c1", "s1", "Chapter 1", "Chapter 1.cbz", "uri://1", 100L, 10_000_000L),
-            ChapterItem("c2", "s1", "Chapter 2", "Chapter 2.cbz", "uri://2", 200L, 11_000_000L),
-            ChapterItem("c3", "s1", "Chapter 3", "Chapter 3.cbz", "uri://3", 300L, 9_500_000L),
-            ChapterItem("c4_cut", "s1", "Chapter 4", "Chapter 4.cbz", "uri://4", 400L, 1_500_000L),
-            ChapterItem("c5_tiny", "s1", "Chapter 5", "Chapter 5.cbz", "uri://5", 500L, 80_000L),
-            ChapterItem("c6_split", "s1", "Chapter 6.1", "Ch. 6.1.cbz", "uri://6.1", 600L, 6_000_000L)
-        )
+    fun golden22_formatChapterDisplayTitleStripsHashesAndOfficialPrefixes() {
+        assertEquals("Chapter 34", ImageEntryFilter.formatChapterDisplayTitle("Chapter 34_750813.cbz"))
+        assertEquals("Chapter 61", ImageEntryFilter.formatChapterDisplayTitle("Chapter 61_7ae909.zip"))
+        assertEquals("Ch. 108", ImageEntryFilter.formatChapterDisplayTitle("unofficial_Ch. 108_5d75a1.cbz"))
+        assertEquals("Ch. 127", ImageEntryFilter.formatChapterDisplayTitle("official_Ch. 127_b7ce4d.cbz"))
+        assertEquals("Chapter 12", ImageEntryFilter.formatChapterDisplayTitle("OFFICIAL_Chapter 12.cbz"))
+        assertEquals("Chapter 5 - The Beginning", ImageEntryFilter.formatChapterDisplayTitle("Chapter 5 - The Beginning.cbz"))
+    }
 
-        val result = ChapterDeduplicator.deduplicate(chapters).associateBy { it.id }
-        assertEquals(null, result["c1"]?.incompleteReason)
-        assertEquals(null, result["c2"]?.incompleteReason)
-        assertEquals(null, result["c3"]?.incompleteReason)
-        assertTrue(result["c4_cut"]?.incompleteReason?.contains("Smaller than usual") == true)
-        assertTrue(result["c5_tiny"]?.incompleteReason?.contains("Very small file") == true)
-        assertTrue(result["c6_split"]?.incompleteReason?.contains("Split part") == true)
+    @Test
+    fun golden23_explicitCoverFileNamesRecognizeCoverAndFolderVariants() {
+        assertTrue(ImageEntryFilter.isExplicitCoverFileName("cover.jpg"))
+        assertTrue(ImageEntryFilter.isExplicitCoverFileName("COVER.PNG"))
+        assertTrue(ImageEntryFilter.isExplicitCoverFileName("cover.webp"))
+        assertTrue(ImageEntryFilter.isExplicitCoverFileName("folder.jpg"))
+        assertTrue(ImageEntryFilter.isExplicitCoverFileName("Folder.JPEG"))
+        assertTrue(ImageEntryFilter.isExplicitCoverFileName("folder.png"))
+        assertTrue(ImageEntryFilter.isExplicitCoverFileName("folder.webp"))
+        assertFalse(ImageEntryFilter.isExplicitCoverFileName("page001.jpg"))
+    }
+
+    @Test
+    fun golden24_computeTilePlanPreservesNativeWidthForTallManhwaStrips() {
+        // Tall 800x10000 manhwa strip -> 5 tiles at native width (sampleSize = 1)
+        val tallPlan = PageBitmapCache.computeTilePlan(width = 800, height = 10_000)
+        assertEquals(1, tallPlan.widthSampleSize)
+        assertEquals(5, tallPlan.slices.size)
+        assertEquals(0..2048, tallPlan.slices[0])
+        assertEquals(8192..10_000, tallPlan.slices[4])
+
+        // Standard 800x1200 manga page -> 1 tile at sampleSize = 1
+        val normalPlan = PageBitmapCache.computeTilePlan(width = 800, height = 1200)
+        assertEquals(1, normalPlan.widthSampleSize)
+        assertEquals(1, normalPlan.slices.size)
+        assertEquals(0..1200, normalPlan.slices[0])
+
+        // Ultra-wide 6000x2000 spread -> sampleSize = 2 to fit 4096px GPU texture width
+        val widePlan = PageBitmapCache.computeTilePlan(width = 6000, height = 2000)
+        assertEquals(2, widePlan.widthSampleSize)
+        assertEquals(1, widePlan.slices.size)
     }
 }

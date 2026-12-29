@@ -125,17 +125,31 @@ class KomaViewModel(application: Application) : AndroidViewModel(application) {
                     lastReadPages = lastPages
                 )
             }
-            val updates = buildUpdates(scanned)
+            val previousById = _uiState.value.allSeries.associateBy { it.id }
+            val merged = scanned.map { series ->
+                val prev = previousById[series.id]
+                if (prev == null) {
+                    series
+                } else {
+                    val rev = if (prev.cachedCoverPath != series.cachedCoverPath) {
+                        prev.coverRevision + 1
+                    } else {
+                        prev.coverRevision
+                    }
+                    series.copy(coverRevision = rev)
+                }
+            }
+            val updates = buildUpdates(merged)
             _uiState.update {
                 it.copy(
                     isScanning = false,
-                    allSeries = scanned,
+                    allSeries = merged,
                     updateSections = updates
                 )
             }
 
-            if (prefs.autoFetchCovers && scanned.isNotEmpty()) {
-                launchMissingCoversFetch(scanned)
+            if (prefs.autoFetchCovers && merged.isNotEmpty()) {
+                launchMissingCoversFetch(merged)
             }
         }
     }

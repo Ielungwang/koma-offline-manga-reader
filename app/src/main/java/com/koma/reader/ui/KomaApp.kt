@@ -128,6 +128,8 @@ fun KomaApp(
             if (series != null) {
                 SeriesDetailScreen(
                     series = series,
+                    isRefreshing = uiState.isScanning,
+                    onRefresh = viewModel::refreshLibrary,
                     onBack = { currentRoute = KomaRoute.Home },
                     onOpenChapter = { chapterId ->
                         currentRoute = KomaRoute.Reader(
@@ -141,9 +143,6 @@ fun KomaApp(
                     },
                     onMarkAllRead = { markRead ->
                         viewModel.markAllChaptersInSeries(series.id, markRead)
-                    },
-                    onRefreshCover = {
-                        viewModel.refetchSeriesCover(series.id)
                     }
                 )
             } else {

@@ -25,15 +25,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -57,14 +58,16 @@ import com.koma.reader.ui.theme.TextMuted
 import com.koma.reader.ui.theme.TextPrimary
 import com.koma.reader.ui.theme.TextSecondary
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SeriesDetailScreen(
     series: SeriesItem,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
     onBack: () -> Unit,
     onOpenChapter: (String) -> Unit,
     onToggleChapterRead: (chapterId: String, markRead: Boolean) -> Unit,
-    onMarkAllRead: (markRead: Boolean) -> Unit,
-    onRefreshCover: () -> Unit
+    onMarkAllRead: (markRead: Boolean) -> Unit
 ) {
     // Chapters sorted descending (newest / highest chapter at top)
     val chaptersDescending = remember(series.chapters) {
@@ -74,13 +77,18 @@ fun SeriesDetailScreen(
     val allRead = series.totalChapters > 0 && series.unreadCount == 0
     val hasAnyProgress = series.chapters.any { it.isRead || it.lastReadPage > 0 }
 
-    LazyColumn(
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
         modifier = Modifier
             .fillMaxSize()
             .background(AppBackground)
-            .navigationBarsPadding(),
-        contentPadding = PaddingValues(bottom = 24.dp)
+            .navigationBarsPadding()
     ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp)
+        ) {
         // Header with blurred cover backdrop
         item(key = "series_header") {
             Box(
@@ -116,29 +124,15 @@ fun SeriesDetailScreen(
                         .statusBarsPadding()
                         .padding(bottom = 16.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                     ) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = TextPrimary
-                            )
-                        }
-                        if (series.explicitCoverUriString.isNullOrBlank()) {
-                            IconButton(onClick = onRefreshCover) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Refresh Cover",
-                                    tint = TextPrimary
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = TextPrimary
+                        )
                     }
 
                     Row(
@@ -269,6 +263,7 @@ fun SeriesDetailScreen(
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
+        }
     }
 }
 
@@ -297,17 +292,6 @@ private fun ChapterRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-
-            if (!chapter.incompleteReason.isNullOrBlank()) {
-                Text(
-                    text = "⚠ May be incomplete · ${chapter.incompleteReason}",
-                    color = Color(0xFFFBBF24),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
 
             val progressText = when {
                 chapter.isRead -> "Read"

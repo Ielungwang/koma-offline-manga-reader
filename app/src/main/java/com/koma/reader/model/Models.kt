@@ -31,8 +31,7 @@ data class ChapterItem(
     val sizeBytes: Long,
     val isRead: Boolean = false,
     val lastReadPage: Int = 0,
-    val totalPages: Int = 0,
-    val incompleteReason: String? = null
+    val totalPages: Int = 0
 )
 
 data class SeriesItem(

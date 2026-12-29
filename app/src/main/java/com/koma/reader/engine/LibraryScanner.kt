@@ -169,7 +169,7 @@ object LibraryScanner {
             ChapterItem(
                 id = chapterId,
                 seriesId = seriesId,
-                title = ImageEntryFilter.stripArchiveExtension(node.displayName),
+                title = ImageEntryFilter.formatChapterDisplayTitle(node.displayName),
                 fileName = node.displayName,
                 uriString = chapterId,
                 lastModified = node.lastModified,
@@ -186,7 +186,8 @@ object LibraryScanner {
             context = context,
             seriesId = seriesId,
             explicitCoverUri = explicitCoverUri,
-            firstChapterUri = firstChapterUri
+            firstChapterUri = firstChapterUri,
+            explicitCoverLastModified = folder.explicitCoverNode?.lastModified ?: 0L
         )
 
         val latestMod = chapters.maxOfOrNull { it.lastModified } ?: 0L

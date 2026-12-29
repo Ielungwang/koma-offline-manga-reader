@@ -22,12 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdatesScreen(
     uiState: LibraryUiState,
@@ -89,9 +91,6 @@ fun UpdatesScreen(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh Library", tint = TextPrimary)
-            }
             Box {
                 IconButton(onClick = { showOverflowMenu = true }) {
                     Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = TextPrimary)
@@ -149,44 +148,50 @@ fun UpdatesScreen(
             }
         }
 
-        if (uiState.updateSections.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (uiState.rootFolderUri.isNullOrBlank()) {
-                        "Select a local folder in Library to see offline updates."
-                    } else {
-                        "No recent chapters found."
-                    },
-                    color = TextSecondary,
-                    fontSize = 15.sp
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 16.dp)
-            ) {
-                uiState.updateSections.forEach { section ->
-                    item(key = "header_${section.title}") {
-                        Text(
-                            text = section.title,
-                            color = AccentLavender,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                        )
-                    }
-                    items(section.entries, key = { it.chapter.id }) { entry ->
-                        UpdateEntryRow(
-                            entry = entry,
-                            onClickSeries = { onOpenSeries(entry.seriesId) },
-                            onPlay = { onPlayChapter(entry.seriesId, entry.chapter.id) }
-                        )
+        PullToRefreshBox(
+            isRefreshing = uiState.isScanning,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            if (uiState.updateSections.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (uiState.rootFolderUri.isNullOrBlank()) {
+                            "Select a local folder in Library to see offline updates."
+                        } else {
+                            "No recent chapters found."
+                        },
+                        color = TextSecondary,
+                        fontSize = 15.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    uiState.updateSections.forEach { section ->
+                        item(key = "header_${section.title}") {
+                            Text(
+                                text = section.title,
+                                color = AccentLavender,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
+                        }
+                        items(section.entries, key = { it.chapter.id }) { entry ->
+                            UpdateEntryRow(
+                                entry = entry,
+                                onClickSeries = { onOpenSeries(entry.seriesId) },
+                                onPlay = { onPlayChapter(entry.seriesId, entry.chapter.id) }
+                            )
+                        }
                     }
                 }
             }

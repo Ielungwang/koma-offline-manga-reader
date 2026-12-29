@@ -9,11 +9,11 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 
 /**
- * Generates and caches downscaled cover thumbnails under cacheDir/covers/.
+ * Generates and caches downscaled cover thumbnails permanently under filesDir/covers/.
  *
  * Cover priority:
- * 1. Explicit local cover.* file in the series folder (`explicit_<hash>.jpg`) — never overwritten
- * 2. Online-fetched cover (`online_<hash>.jpg`, max 480px width, 2:3 top-cropped)
+ * 1. Explicit local cover.* / folder.* file in the series folder (`explicit_<seriesHash>_<lastMod>_<uriHash8>.jpg`)
+ * 2. Online-fetched cover (`online_<seriesHash>.jpg`, max 480px width, 2:3 top-cropped)
  * 3. CBZ Page 1 fallback (`local_<hash>.jpg`, max 360px width, 2:3 top-cropped)
  */
 object CoverCache {
@@ -22,12 +22,59 @@ object CoverCache {
     private const val ONLINE_MAX_WIDTH = 480
     private const val JPEG_QUALITY = 85
 
-    private fun coversDir(context: Context): File =
-        File(context.cacheDir, "covers").apply { mkdirs() }
+    @Volatile
+    private var legacyMigrated = false
 
-    private fun explicitCoverFile(context: Context, seriesId: String, explicitCoverUri: Uri): File {
-        val key = sha1Hex("$seriesId|$explicitCoverUri")
-        return File(coversDir(context), "explicit_$key.jpg")
+    private fun coversDir(context: Context): File {
+        val persistentDir = File(context.filesDir, "covers").apply { mkdirs() }
+        migrateLegacyCacheDirIfNeeded(context, persistentDir)
+        return persistentDir
+    }
+
+    private fun migrateLegacyCacheDirIfNeeded(context: Context, persistentDir: File) {
+        if (legacyMigrated) return
+        synchronized(this) {
+            if (legacyMigrated) return
+            val legacyDir = File(context.cacheDir, "covers")
+            if (legacyDir.exists() && legacyDir.isDirectory) {
+                legacyDir.listFiles()?.forEach { oldFile ->
+                    if (oldFile.isFile && oldFile.length() > 0L) {
+                        val target = File(persistentDir, oldFile.name)
+                        if (!target.exists()) {
+                            if (!oldFile.renameTo(target)) {
+                                runCatching {
+                                    oldFile.copyTo(target, overwrite = false)
+                                    oldFile.delete()
+                                }
+                            }
+                        } else {
+                            runCatching { oldFile.delete() }
+                        }
+                    }
+                }
+            }
+            legacyMigrated = true
+        }
+    }
+
+    private fun explicitCoverFile(
+        context: Context,
+        seriesId: String,
+        explicitCoverUri: Uri,
+        lastModified: Long
+    ): File {
+        val seriesHash = sha1Hex(seriesId)
+        val uriHash8 = sha1Hex(explicitCoverUri.toString()).take(8)
+        return File(coversDir(context), "explicit_${seriesHash}_${lastModified}_${uriHash8}.jpg")
+    }
+
+    private fun deleteOldExplicitCovers(context: Context, seriesId: String, keepFileName: String) {
+        val prefix = "explicit_${sha1Hex(seriesId)}_"
+        coversDir(context).listFiles()?.forEach { file ->
+            if (file.isFile && file.name.startsWith(prefix) && file.name != keepFileName) {
+                runCatching { file.delete() }
+            }
+        }
     }
 
     private fun onlineCoverFile(context: Context, seriesId: String): File {
@@ -95,11 +142,12 @@ object CoverCache {
         context: Context,
         seriesId: String,
         explicitCoverUri: Uri?,
-        firstChapterUri: Uri?
+        firstChapterUri: Uri?,
+        explicitCoverLastModified: Long = 0L
     ): String? {
-        // 1. Explicit local folder cover.jpg/.png/.webp always takes top priority
+        // 1. Explicit local folder cover.* / folder.* always takes top priority
         if (explicitCoverUri != null) {
-            val outFile = explicitCoverFile(context, seriesId, explicitCoverUri)
+            val outFile = explicitCoverFile(context, seriesId, explicitCoverUri, explicitCoverLastModified)
             if (outFile.exists() && outFile.length() > 0L) {
                 return outFile.absolutePath
             }
@@ -110,7 +158,10 @@ object CoverCache {
             }
             if (bytes != null && bytes.isNotEmpty()) {
                 val saved = writeDownscaled(outFile, bytes, LOCAL_MAX_WIDTH)
-                if (saved != null) return saved
+                if (saved != null) {
+                    deleteOldExplicitCovers(context, seriesId, keepFileName = outFile.name)
+                    return saved
+                }
             }
         }
 

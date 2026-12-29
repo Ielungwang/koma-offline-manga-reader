@@ -50,7 +50,7 @@ object ChapterDeduplicator {
     }
 
     fun deduplicate(chapters: List<ChapterItem>): List<ChapterItem> {
-        if (chapters.size <= 1) return flagIncompleteChapters(chapters)
+        if (chapters.size <= 1) return chapters
 
         val parsedPairs = chapters.map { chapter ->
             chapter to parseChapterNumber(chapter.fileName.ifBlank { chapter.title })
@@ -83,32 +83,8 @@ object ChapterDeduplicator {
             }
         }
 
-        val deduplicated = chapters.filter { it.id in survivingIds }
-        return flagIncompleteChapters(deduplicated)
+        return chapters.filter { it.id in survivingIds }
     }
-
-    fun flagIncompleteChapters(chapters: List<ChapterItem>): List<ChapterItem> {
-        if (chapters.isEmpty()) return chapters
-        val knownSizes = chapters.map { it.sizeBytes }.filter { it > 0L }.sorted()
-        val medianSize = if (knownSizes.size >= 3) knownSizes[knownSizes.size / 2] else 0L
-        val medianThreshold = (medianSize * 0.30).toLong()
-
-        return chapters.map { chapter ->
-            val parsed = parseChapterNumber(chapter.fileName.ifBlank { chapter.title })
-            val reason = when {
-                chapter.sizeBytes in 1L until TINY_CHAPTER_BYTES ->
-                    "Very small file — may be incomplete"
-                parsed?.decimal != null ->
-                    "Split part — full chapter not found"
-                medianSize > 0L && chapter.sizeBytes > 0L && chapter.sizeBytes < medianThreshold ->
-                    "Smaller than usual — may be cut"
-                else -> null
-            }
-            if (reason == chapter.incompleteReason) chapter else chapter.copy(incompleteReason = reason)
-        }
-    }
-
-    private const val TINY_CHAPTER_BYTES = 150_000L
 
     private fun isMoreComplete(candidate: ChapterItem, current: ChapterItem): Boolean {
         if (candidate.sizeBytes != current.sizeBytes) {

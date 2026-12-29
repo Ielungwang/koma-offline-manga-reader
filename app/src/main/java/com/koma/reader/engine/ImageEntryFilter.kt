@@ -3,7 +3,8 @@ package com.koma.reader.engine
 import java.util.Locale
 
 /**
- * Filters ZIP/CBZ archive entries to valid readable manga/manhwa images only.
+ * Filters ZIP/CBZ archive entries to valid readable manga/manhwa images only,
+ * recognizes dedicated series cover files, and formats clean chapter display titles.
  */
 object ImageEntryFilter {
 
@@ -16,8 +17,12 @@ object ImageEntryFilter {
     )
 
     private val COVER_FILENAMES = setOf(
-        "cover.jpg", "cover.jpeg", "cover.png", "cover.webp"
+        "cover.jpg", "cover.jpeg", "cover.png", "cover.webp",
+        "folder.jpg", "folder.jpeg", "folder.png", "folder.webp"
     )
+
+    private val TRAILING_HEX_HASH_REGEX = Regex("_[a-fA-F0-9]{6}$")
+    private val LEADING_OFFICIAL_PREFIX_REGEX = Regex("^(?:un)?official_", RegexOption.IGNORE_CASE)
 
     fun isValidImageEntry(entryPath: String): Boolean {
         if (entryPath.isBlank()) return false
@@ -61,5 +66,20 @@ object ImageEntryFilter {
     fun stripArchiveExtension(fileName: String): String {
         val dotIdx = fileName.lastIndexOf('.')
         return if (dotIdx > 0) fileName.substring(0, dotIdx) else fileName
+    }
+
+    /**
+     * Formats a clean chapter display title from a CBZ/ZIP filename:
+     * 1. Strips `.cbz` / `.zip` extension
+     * 2. Strips trailing 6-char hex hash (`_750813`, `_7ae909`)
+     * 3. Strips leading `unofficial_` or `official_` prefix (case-insensitive)
+     * 4. Trims whitespace; falls back to stripped stem if blank
+     */
+    fun formatChapterDisplayTitle(fileName: String): String {
+        val stem = stripArchiveExtension(fileName).trim()
+        val withoutHash = TRAILING_HEX_HASH_REGEX.replace(stem, "")
+        val withoutPrefix = LEADING_OFFICIAL_PREFIX_REGEX.replace(withoutHash, "")
+        val cleaned = withoutPrefix.trim()
+        return cleaned.ifBlank { stem }
     }
 }

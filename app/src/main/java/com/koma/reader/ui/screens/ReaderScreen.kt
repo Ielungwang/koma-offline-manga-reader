@@ -3,7 +3,6 @@ package com.koma.reader.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -31,10 +30,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
@@ -114,10 +114,8 @@ fun ReaderScreen(
     var currentPage by remember(chapter.id) { mutableIntStateOf(chapter.lastReadPage.coerceAtLeast(0)) }
     var scrubNonce by remember(chapter.id) { mutableIntStateOf(0) }
     var scrubRequest by remember(chapter.id) { mutableStateOf<Pair<Int, Int>?>(null) }
-    var failedPageCount by remember(chapter.id) { mutableIntStateOf(0) }
-    var warningDismissed by remember(chapter.id) { mutableStateOf(false) }
 
-    val bitmapCache = remember(chapter.id) { PageBitmapCache(maxPages = 5) }
+    val bitmapCache = remember(chapter.id) { PageBitmapCache(maxPages = 4) }
 
     // Previous / Next chapter in natural ascending order
     val chapterIdx = remember(series.chapters, chapter.id) {
@@ -255,8 +253,7 @@ fun ReaderScreen(
                                 initialPage = currentPage,
                                 scrubRequest = scrubRequest,
                                 onVisiblePageChanged = { currentPage = it },
-                                onToggleHud = { hudVisible = !hudVisible },
-                                onPageDecodeFailed = { failedPageCount += 1 }
+                                onToggleHud = { hudVisible = !hudVisible }
                             )
                         }
 
@@ -269,50 +266,10 @@ fun ReaderScreen(
                                 initialPage = currentPage,
                                 scrubRequest = scrubRequest,
                                 onPageChanged = { currentPage = it },
-                                onToggleHud = { hudVisible = !hudVisible },
-                                onPageDecodeFailed = { failedPageCount += 1 }
+                                onToggleHud = { hudVisible = !hudVisible }
                             )
                         }
                     }
-                }
-            }
-        }
-
-        // Dismissible incomplete / cut chapter reminder banner (does not block reading)
-        val liveIncompleteReason = when {
-            failedPageCount > 0 -> "Some pages failed to decode"
-            pageCount in 1..2 -> "Only $pageCount page${if (pageCount == 1) "" else "s"} in file"
-            else -> chapter.incompleteReason
-        }
-        if (!isLoading && errorMessage == null && liveIncompleteReason != null && !warningDismissed) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = if (hudVisible) 68.dp else 10.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xE63B2908))
-                    .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "⚠ Heads up: this chapter may be unfinished or cut ($liveIncompleteReason)",
-                    color = Color(0xFFFDE68A),
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = { warningDismissed = true },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Dismiss warning",
-                        tint = Color(0xFFFBBF24),
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
         }
@@ -509,8 +466,7 @@ private fun VerticalReaderCanvas(
     initialPage: Int,
     scrubRequest: Pair<Int, Int>?,
     onVisiblePageChanged: (Int) -> Unit,
-    onToggleHud: () -> Unit,
-    onPageDecodeFailed: () -> Unit
+    onToggleHud: () -> Unit
 ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage.coerceIn(0, pageCount - 1))
 
@@ -554,9 +510,7 @@ private fun VerticalReaderCanvas(
                 reader = reader,
                 bitmapCache = bitmapCache,
                 pageIndex = pageIndex,
-                contentScale = ContentScale.FillWidth,
-                fillMaxSize = false,
-                onDecodeFailed = onPageDecodeFailed
+                fillMaxSize = false
             )
         }
     }
@@ -571,8 +525,7 @@ private fun PagedReaderCanvas(
     initialPage: Int,
     scrubRequest: Pair<Int, Int>?,
     onPageChanged: (Int) -> Unit,
-    onToggleHud: () -> Unit,
-    onPageDecodeFailed: () -> Unit
+    onToggleHud: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(
@@ -628,9 +581,7 @@ private fun PagedReaderCanvas(
                 reader = reader,
                 bitmapCache = bitmapCache,
                 pageIndex = pageIndex,
-                contentScale = ContentScale.Fit,
-                fillMaxSize = true,
-                onDecodeFailed = onPageDecodeFailed
+                fillMaxSize = true
             )
         }
     }
@@ -641,44 +592,63 @@ private fun ReaderPageBitmap(
     reader: SeekableCbzReader,
     bitmapCache: PageBitmapCache,
     pageIndex: Int,
-    contentScale: ContentScale,
-    fillMaxSize: Boolean,
-    onDecodeFailed: () -> Unit
+    fillMaxSize: Boolean
 ) {
-    val bitmap by produceState<Bitmap?>(initialValue = bitmapCache.get(pageIndex), key1 = reader, key2 = pageIndex) {
+    val decodedPage by produceState<PageBitmapCache.DecodedPage?>(
+        initialValue = bitmapCache.get(pageIndex),
+        key1 = reader,
+        key2 = pageIndex
+    ) {
         val cached = bitmapCache.get(pageIndex)
         if (cached != null && !cached.isRecycled) {
             value = cached
         } else {
-            val decoded = withContext(Dispatchers.IO) {
+            value = withContext(Dispatchers.IO) {
                 runCatching {
                     val bytes = reader.readPageBytes(pageIndex)
                     bitmapCache.decodeAndPut(pageIndex, bytes)
                 }.getOrNull()
             }
-            if (decoded == null) {
-                onDecodeFailed()
-            }
-            value = decoded
         }
     }
 
-    val currentBitmap = bitmap
-    if (currentBitmap != null && !currentBitmap.isRecycled) {
-        val ratio = (currentBitmap.width.toFloat() / currentBitmap.height.coerceAtLeast(1)).coerceAtLeast(0.05f)
-        val modifier = if (fillMaxSize) {
-            Modifier.fillMaxSize()
+    val currentPage = decodedPage
+    if (currentPage != null && !currentPage.isRecycled) {
+        if (fillMaxSize && currentPage.tiles.size == 1) {
+            Image(
+                bitmap = currentPage.tiles[0].asImageBitmap(),
+                contentDescription = "Page ${pageIndex + 1}",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
         } else {
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(ratio)
+            val columnModifier = if (fillMaxSize) {
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+            } else {
+                Modifier.fillMaxWidth()
+            }
+            Column(
+                modifier = columnModifier,
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                currentPage.tiles.forEachIndexed { tileIdx, tileBitmap ->
+                    if (!tileBitmap.isRecycled) {
+                        val ratio = (tileBitmap.width.toFloat() / tileBitmap.height.coerceAtLeast(1))
+                            .coerceAtLeast(0.05f)
+                        Image(
+                            bitmap = tileBitmap.asImageBitmap(),
+                            contentDescription = if (tileIdx == 0) "Page ${pageIndex + 1}" else null,
+                            contentScale = ContentScale.FillWidth,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(ratio)
+                        )
+                    }
+                }
+            }
         }
-        Image(
-            bitmap = currentBitmap.asImageBitmap(),
-            contentDescription = "Page ${pageIndex + 1}",
-            contentScale = contentScale,
-            modifier = modifier
-        )
     } else {
         Box(
             modifier = if (fillMaxSize) {
