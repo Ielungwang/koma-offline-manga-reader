@@ -163,7 +163,7 @@ object LibraryScanner {
         val folderUri = DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, folder.folderDocId)
         val seriesId = folderUri.toString()
 
-        val chapters = folder.archives.map { node ->
+        val rawChapters = folder.archives.map { node ->
             val docUri = DocumentsContract.buildDocumentUriUsingTree(rootTreeUri, node.documentId)
             val chapterId = docUri.toString()
             ChapterItem(
@@ -178,6 +178,8 @@ object LibraryScanner {
                 lastReadPage = lastReadPages[chapterId] ?: 0
             )
         }
+
+        val chapters = ChapterDeduplicator.deduplicate(rawChapters)
 
         val firstChapterUri = Uri.parse(chapters.first().uriString)
         val cachedCoverPath = CoverCache.getOrCreateCoverPath(

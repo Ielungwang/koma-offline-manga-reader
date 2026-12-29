@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,7 +63,8 @@ fun SeriesDetailScreen(
     onBack: () -> Unit,
     onOpenChapter: (String) -> Unit,
     onToggleChapterRead: (chapterId: String, markRead: Boolean) -> Unit,
-    onMarkAllRead: (markRead: Boolean) -> Unit
+    onMarkAllRead: (markRead: Boolean) -> Unit,
+    onRefreshCover: () -> Unit
 ) {
     // Chapters sorted descending (newest / highest chapter at top)
     val chaptersDescending = remember(series.chapters) {
@@ -87,6 +89,7 @@ fun SeriesDetailScreen(
                 LocalCoverImage(
                     coverPath = series.cachedCoverPath,
                     contentDescription = null,
+                    coverRevision = series.coverRevision,
                     modifier = Modifier
                         .matchParentSize()
                         .blur(18.dp)
@@ -113,15 +116,29 @@ fun SeriesDetailScreen(
                         .statusBarsPadding()
                         .padding(bottom = 16.dp)
                 ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = TextPrimary
-                        )
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = TextPrimary
+                            )
+                        }
+                        if (series.explicitCoverUriString.isNullOrBlank()) {
+                            IconButton(onClick = onRefreshCover) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Refresh Cover",
+                                    tint = TextPrimary
+                                )
+                            }
+                        }
                     }
 
                     Row(
@@ -134,6 +151,7 @@ fun SeriesDetailScreen(
                         LocalCoverImage(
                             coverPath = series.cachedCoverPath,
                             contentDescription = series.title,
+                            coverRevision = series.coverRevision,
                             modifier = Modifier
                                 .width(106.dp)
                                 .aspectRatio(2f / 3f)
@@ -279,6 +297,17 @@ private fun ChapterRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+
+            if (!chapter.incompleteReason.isNullOrBlank()) {
+                Text(
+                    text = "⚠ May be incomplete · ${chapter.incompleteReason}",
+                    color = Color(0xFFFBBF24),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             val progressText = when {
                 chapter.isRead -> "Read"

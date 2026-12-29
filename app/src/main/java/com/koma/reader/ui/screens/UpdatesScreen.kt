@@ -60,6 +60,8 @@ fun UpdatesScreen(
     uiState: LibraryUiState,
     onChooseFolder: () -> Unit,
     onOpenDefaultReadingMode: () -> Unit,
+    onToggleAutoFetchCovers: () -> Unit,
+    onRefreshCovers: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSeries: (String) -> Unit,
     onPlayChapter: (seriesId: String, chapterId: String) -> Unit
@@ -111,6 +113,29 @@ fun UpdatesScreen(
                         onClick = {
                             showOverflowMenu = false
                             onOpenDefaultReadingMode()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (uiState.autoFetchCovers) {
+                                    "Auto-Fetch Covers: ON"
+                                } else {
+                                    "Auto-Fetch Covers: OFF"
+                                },
+                                color = if (uiState.autoFetchCovers) AccentLavender else TextPrimary
+                            )
+                        },
+                        onClick = {
+                            showOverflowMenu = false
+                            onToggleAutoFetchCovers()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Refresh Covers", color = TextPrimary) },
+                        onClick = {
+                            showOverflowMenu = false
+                            onRefreshCovers()
                         }
                     )
                     DropdownMenuItem(
@@ -195,6 +220,7 @@ private fun UpdateEntryRow(
         LocalCoverImage(
             coverPath = entry.seriesCoverPath,
             contentDescription = entry.seriesTitle,
+            coverRevision = entry.seriesCoverRevision,
             modifier = Modifier
                 .width(46.dp)
                 .height(66.dp)

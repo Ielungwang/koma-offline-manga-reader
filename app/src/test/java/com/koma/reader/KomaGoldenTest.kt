@@ -1,9 +1,11 @@
 package com.koma.reader
 
+import com.koma.reader.engine.ChapterDeduplicator
 import com.koma.reader.engine.ImageEntryFilter
 import com.koma.reader.engine.LibraryScanner
 import com.koma.reader.engine.LibraryScanner.ScanNode
 import com.koma.reader.engine.NaturalSort
+import com.koma.reader.engine.OnlineCoverFetcher
 import com.koma.reader.engine.SeekableCbzReader
 import com.koma.reader.model.ChapterItem
 import com.koma.reader.model.UpdateEntry
@@ -395,5 +397,146 @@ class KomaGoldenTest {
         assertEquals(2, discovered.map { it.folderDocId }.toSet().size)
         assertEquals(listOf("Asura Scans", "MangaFire"), discovered.map { it.sourceLabel })
         assertEquals(listOf("Solo Leveling", "Solo Leveling"), discovered.map { it.title })
+    }
+
+    @Test
+    fun golden14_cleanTitleForSearchStripsTagsAndNormalizesWhitespace() {
+        assertEquals(
+            "Solo Leveling",
+            OnlineCoverFetcher.cleanTitleForSearch("Solo_Leveling (EN) [Official]  [Colored]")
+        )
+        assertEquals(
+            "Omniscient Reader's Viewpoint",
+            OnlineCoverFetcher.cleanTitleForSearch("  Omniscient__Reader's_Viewpoint (Manhwa) ")
+        )
+    }
+
+    @Test
+    fun golden15_parseAniListCoverUrlExtraLargeAndLargeFallback() {
+        val withExtraLarge = """
+            {"data":{"Media":{"coverImage":{"extraLarge":"https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx105398.jpg","large":"https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx105398.jpg"}}}}
+        """.trimIndent()
+        assertEquals(
+            "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx105398.jpg",
+            OnlineCoverFetcher.parseAniListCoverUrl(withExtraLarge)
+        )
+
+        val fallbackLarge = """
+            {"data":{"Media":{"coverImage":{"extraLarge":null,"large":"https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx105398.jpg"}}}}
+        """.trimIndent()
+        assertEquals(
+            "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx105398.jpg",
+            OnlineCoverFetcher.parseAniListCoverUrl(fallbackLarge)
+        )
+    }
+
+    @Test
+    fun golden16_parseMangaDexCoverUrlBuildsUploadsUrl() {
+        val response = """
+            {
+              "data": [
+                {
+                  "id": "32d76d19-8a05-4db0-9fc2-e0b0648fe9d0",
+                  "relationships": [
+                    {"id": "a1", "type": "author"},
+                    {"id": "c1", "type": "cover_art", "attributes": {"fileName": "cover-vol1.jpg"}}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        assertEquals(
+            "https://uploads.mangadex.org/covers/32d76d19-8a05-4db0-9fc2-e0b0648fe9d0/cover-vol1.jpg.512.jpg",
+            OnlineCoverFetcher.parseMangaDexCoverUrl(response)
+        )
+    }
+
+    @Test
+    fun golden17_parseJikanCoverUrlLargeAndNormalFallback() {
+        val withLarge = """
+            {"data":[{"images":{"jpg":{"large_image_url":"https://cdn.myanimelist.net/images/manga/3/222295l.jpg","image_url":"https://cdn.myanimelist.net/images/manga/3/222295.jpg"}}}]}
+        """.trimIndent()
+        assertEquals(
+            "https://cdn.myanimelist.net/images/manga/3/222295l.jpg",
+            OnlineCoverFetcher.parseJikanCoverUrl(withLarge)
+        )
+
+        val fallbackNormal = """
+            {"data":[{"images":{"jpg":{"large_image_url":null,"image_url":"https://cdn.myanimelist.net/images/manga/3/222295.jpg"}}}]}
+        """.trimIndent()
+        assertEquals(
+            "https://cdn.myanimelist.net/images/manga/3/222295.jpg",
+            OnlineCoverFetcher.parseJikanCoverUrl(fallbackNormal)
+        )
+    }
+
+    @Test
+    fun golden18_deduplicatorHidesDecimalSplitsWhenWholeChapterExists() {
+        val chapters = listOf(
+            ChapterItem("c74", "s1", "Chapter 74", "Chapter 74.cbz", "uri://74", 100L, 5_000L),
+            ChapterItem("c75", "s1", "Chapter 75", "Chapter 75.cbz", "uri://75", 200L, 9_000L),
+            ChapterItem("c75_1", "s1", "Chapter 75.1", "Ch. 75.1.cbz", "uri://75.1", 210L, 4_000L),
+            ChapterItem("c75_2", "s1", "Chapter 75.2 - Part 2", "Chapter 75.2 - Part 2.cbz", "uri://75.2", 220L, 4_500L),
+            ChapterItem("c76", "s1", "Chapter 76", "Chapter 76.cbz", "uri://76", 300L, 8_000L)
+        )
+
+        val result = ChapterDeduplicator.deduplicate(chapters)
+        assertEquals(listOf("c74", "c75", "c76"), result.map { it.id })
+    }
+
+    @Test
+    fun golden19_deduplicatorKeepsDecimalSplitsWhenNoWholeChapterExists() {
+        val chapters = listOf(
+            ChapterItem("c74", "s1", "Chapter 74", "Chapter 74.cbz", "uri://74", 100L, 5_000L),
+            ChapterItem("c75_1", "s1", "Chapter 75.1", "Ch. 75.1.cbz", "uri://75.1", 210L, 4_000L),
+            ChapterItem("c75_2", "s1", "Chapter 75.2", "Ch. 75.2.cbz", "uri://75.2", 220L, 4_500L)
+        )
+
+        val result = ChapterDeduplicator.deduplicate(chapters)
+        assertEquals(listOf("c74", "c75_1", "c75_2"), result.map { it.id })
+    }
+
+    @Test
+    fun golden20_deduplicatorPicksMostCompleteLargestFileForDuplicateChapter() {
+        val chapters = listOf(
+            ChapterItem("c75_small", "s1", "Chapter 75", "Chapter 75 [v1].cbz", "uri://75a", 500L, 3_000_000L),
+            ChapterItem("c75_large", "s1", "Ch. 75 (Alt)", "Ch. 75 (2025).cbz", "uri://75b", 400L, 8_500_000L),
+            ChapterItem("c75_tiny", "s1", "#75", "#75.cbz", "uri://75c", 600L, 1_200_000L)
+        )
+
+        val result = ChapterDeduplicator.deduplicate(chapters)
+        assertEquals(listOf("c75_large"), result.map { it.id })
+    }
+
+    @Test
+    fun golden21_deduplicatorPreservesUnnumberedSpecials() {
+        val chapters = listOf(
+            ChapterItem("c0", "s1", "Prologue", "Prologue.cbz", "uri://prologue", 100L, 2_000L),
+            ChapterItem("c1", "s1", "Chapter 1", "Chapter 1.cbz", "uri://1", 200L, 6_000L),
+            ChapterItem("c_sp", "s1", "Special", "Special.cbz", "uri://special", 300L, 4_000L)
+        )
+
+        val result = ChapterDeduplicator.deduplicate(chapters)
+        assertEquals(listOf("c0", "c1", "c_sp"), result.map { it.id })
+    }
+
+    @Test
+    fun golden22_incompleteChapterReminderFlagsSmallAndSplitChapters() {
+        val chapters = listOf(
+            ChapterItem("c1", "s1", "Chapter 1", "Chapter 1.cbz", "uri://1", 100L, 10_000_000L),
+            ChapterItem("c2", "s1", "Chapter 2", "Chapter 2.cbz", "uri://2", 200L, 11_000_000L),
+            ChapterItem("c3", "s1", "Chapter 3", "Chapter 3.cbz", "uri://3", 300L, 9_500_000L),
+            ChapterItem("c4_cut", "s1", "Chapter 4", "Chapter 4.cbz", "uri://4", 400L, 1_500_000L),
+            ChapterItem("c5_tiny", "s1", "Chapter 5", "Chapter 5.cbz", "uri://5", 500L, 80_000L),
+            ChapterItem("c6_split", "s1", "Chapter 6.1", "Ch. 6.1.cbz", "uri://6.1", 600L, 6_000_000L)
+        )
+
+        val result = ChapterDeduplicator.deduplicate(chapters).associateBy { it.id }
+        assertEquals(null, result["c1"]?.incompleteReason)
+        assertEquals(null, result["c2"]?.incompleteReason)
+        assertEquals(null, result["c3"]?.incompleteReason)
+        assertTrue(result["c4_cut"]?.incompleteReason?.contains("Smaller than usual") == true)
+        assertTrue(result["c5_tiny"]?.incompleteReason?.contains("Very small file") == true)
+        assertTrue(result["c6_split"]?.incompleteReason?.contains("Split part") == true)
     }
 }

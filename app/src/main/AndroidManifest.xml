@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 100% offline: strictly zero network permissions -->
+    <!-- Strictly for optional online cover thumbnail search (zero catalogs, extensions, telemetry, or downloaders) -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="true"

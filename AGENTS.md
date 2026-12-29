@@ -5,8 +5,8 @@
 - **Project Name:** Koma — Offline Manga & Manhwa Reader
 - **Platform:** Native Android (Kotlin + Jetpack Compose, Material 3)
 - **Main Files:**
-  - `app/src/main/AndroidManifest.xml` (100% offline, zero `INTERNET` permission)
-  - `app/src/main/java/com/koma/reader/engine/` (`NaturalSort.kt`, `ImageEntryFilter.kt`, `SeekableCbzReader.kt`, `CoverCache.kt`, `LibraryScanner.kt`, `KomaPreferences.kt`, `PageBitmapCache.kt`)
+  - `app/src/main/AndroidManifest.xml` (offline-first; `INTERNET` permission strictly for optional cover thumbnail search)
+  - `app/src/main/java/com/koma/reader/engine/` (`NaturalSort.kt`, `ImageEntryFilter.kt`, `SeekableCbzReader.kt`, `CoverCache.kt`, `OnlineCoverFetcher.kt`, `LibraryScanner.kt`, `KomaPreferences.kt`, `PageBitmapCache.kt`)
   - `app/src/main/java/com/koma/reader/model/Models.kt`
   - `app/src/main/java/com/koma/reader/viewmodel/KomaViewModel.kt`
   - `app/src/main/java/com/koma/reader/ui/` (`theme/Theme.kt`, `KomaApp.kt`, `screens/LibraryScreen.kt`, `screens/UpdatesScreen.kt`, `screens/SeriesDetailScreen.kt`, `screens/ReaderScreen.kt`)
@@ -17,7 +17,7 @@
   - Verification suite: `scripts/verify_all.sh`
 
 ## Protected Rules
-1. **100% Offline:** Zero `INTERNET` permission, zero networking libraries, no online catalogs, no extensions, no telemetry, no background downloaders.
+1. **Offline-First & Zero Bloat:** `INTERNET` permission is strictly limited to optional cover thumbnail search via stdlib `HttpURLConnection` (`Auto-Fetch Covers` toggleable in overflow menu). Zero third-party networking/telemetry SDKs, no online catalogs, no extensions, no telemetry, no background chapter downloaders.
 2. **Strictly 2 Bottom Navigation Tabs:** `Library` and `Updates` only. Never add `History`, `Browse`, or `More`.
 3. **Exact Color Palette (`Theme.kt`):**
    - App Background: `#14151E`

@@ -31,7 +31,8 @@ data class ChapterItem(
     val sizeBytes: Long,
     val isRead: Boolean = false,
     val lastReadPage: Int = 0,
-    val totalPages: Int = 0
+    val totalPages: Int = 0,
+    val incompleteReason: String? = null
 )
 
 data class SeriesItem(
@@ -41,6 +42,7 @@ data class SeriesItem(
     val sourceLabel: String? = null,
     val explicitCoverUriString: String? = null,
     val cachedCoverPath: String? = null,
+    val coverRevision: Int = 0,
     val chapters: List<ChapterItem> = emptyList(), // Naturally sorted ascending (Ch 1, Ch 2, ...)
     val lastModified: Long = 0L
 ) {
@@ -58,6 +60,7 @@ data class UpdateEntry(
     val seriesId: String,
     val seriesTitle: String,
     val seriesCoverPath: String?,
+    val seriesCoverRevision: Int = 0,
     val chapter: ChapterItem
 )
 

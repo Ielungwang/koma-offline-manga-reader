@@ -28,9 +28,10 @@ fun LocalCoverImage(
     coverPath: String?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Crop
+    contentScale: ContentScale = ContentScale.Crop,
+    coverRevision: Int = 0
 ) {
-    val imageBitmap = produceState<ImageBitmap?>(initialValue = null, key1 = coverPath) {
+    val imageBitmap = produceState<ImageBitmap?>(initialValue = null, key1 = coverPath, key2 = coverRevision) {
         value = if (coverPath.isNullOrBlank()) {
             null
         } else {

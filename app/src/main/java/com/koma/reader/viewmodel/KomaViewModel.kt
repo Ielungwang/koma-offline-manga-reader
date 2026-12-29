@@ -5,10 +5,11 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.koma.reader.engine.CoverCache
 import com.koma.reader.engine.KomaPreferences
 import com.koma.reader.engine.LibraryScanner
 import com.koma.reader.engine.NaturalSort
-import com.koma.reader.model.ChapterItem
+import com.koma.reader.engine.OnlineCoverFetcher
 import com.koma.reader.model.LibraryFilter
 import com.koma.reader.model.LibrarySort
 import com.koma.reader.model.ReadingMode
@@ -18,10 +19,12 @@ import com.koma.reader.model.UpdateSection
 import com.koma.reader.model.groupUpdatesByRecency
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -29,6 +32,8 @@ data class LibraryUiState(
     val rootFolderUri: String? = null,
     val rootFolderName: String = "",
     val isScanning: Boolean = false,
+    val isFetchingCovers: Boolean = false,
+    val autoFetchCovers: Boolean = true,
     val allSeries: List<SeriesItem> = emptyList(),
     val searchQuery: String = "",
     val filter: LibraryFilter = LibraryFilter.ALL,
@@ -64,12 +69,14 @@ class KomaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = KomaPreferences(application)
     private var scanJob: Job? = null
+    private var coverFetchJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         LibraryUiState(
             rootFolderUri = prefs.rootFolderUri,
             rootFolderName = prefs.rootFolderName,
-            defaultReadingMode = prefs.defaultReadingMode
+            defaultReadingMode = prefs.defaultReadingMode,
+            autoFetchCovers = prefs.autoFetchCovers
         )
     )
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -104,8 +111,9 @@ class KomaViewModel(application: Application) : AndroidViewModel(application) {
         val context = getApplication<Application>()
 
         scanJob?.cancel()
+        coverFetchJob?.cancel()
         scanJob = viewModelScope.launch {
-            _uiState.update { it.copy(isScanning = true) }
+            _uiState.update { it.copy(isScanning = true, isFetchingCovers = false) }
             val scanned = withContext(Dispatchers.IO) {
                 val readIds = prefs.getReadChapterIds()
                 val lastPages = prefs.getLastReadPageMap()
@@ -125,6 +133,125 @@ class KomaViewModel(application: Application) : AndroidViewModel(application) {
                     updateSections = updates
                 )
             }
+
+            if (prefs.autoFetchCovers && scanned.isNotEmpty()) {
+                launchMissingCoversFetch(scanned)
+            }
+        }
+    }
+
+    fun setAutoFetchCovers(enabled: Boolean) {
+        prefs.autoFetchCovers = enabled
+        _uiState.update { it.copy(autoFetchCovers = enabled) }
+        if (enabled) {
+            val current = _uiState.value.allSeries
+            if (current.isNotEmpty()) {
+                launchMissingCoversFetch(current)
+            }
+        } else {
+            coverFetchJob?.cancel()
+            _uiState.update { it.copy(isFetchingCovers = false) }
+        }
+    }
+
+    fun refreshOnlineCovers() {
+        val context = getApplication<Application>()
+        coverFetchJob?.cancel()
+        coverFetchJob = viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                CoverCache.clearOnlineCovers(context)
+                prefs.clearCoverNegativeCache()
+            }
+            val current = _uiState.value.allSeries
+            if (current.isNotEmpty() && isActive) {
+                fetchMissingCovers(current)
+            }
+        }
+    }
+
+    fun refetchSeriesCover(seriesId: String) {
+        val context = getApplication<Application>()
+        val target = _uiState.value.allSeries.firstOrNull { it.id == seriesId } ?: return
+        if (!target.explicitCoverUriString.isNullOrBlank()) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isFetchingCovers = true) }
+            val newPath = withContext(Dispatchers.IO) {
+                prefs.clearCoverNegativeCacheFor(seriesId)
+                val bytes = OnlineCoverFetcher.fetchCoverBytesForTitle(target.title)
+                if (bytes != null) {
+                    CoverCache.saveOnlineCover(context, seriesId, bytes)?.absolutePath
+                } else {
+                    prefs.markCoverFetchFailed(seriesId)
+                    null
+                }
+            }
+            if (newPath != null) {
+                updateSeriesCoverPath(seriesId, newPath)
+            }
+            _uiState.update { it.copy(isFetchingCovers = false) }
+        }
+    }
+
+    private fun launchMissingCoversFetch(seriesList: List<SeriesItem>) {
+        coverFetchJob?.cancel()
+        coverFetchJob = viewModelScope.launch {
+            fetchMissingCovers(seriesList)
+        }
+    }
+
+    private suspend fun fetchMissingCovers(seriesList: List<SeriesItem>) {
+        val context = getApplication<Application>()
+        val candidates = withContext(Dispatchers.IO) {
+            seriesList.filter { series ->
+                series.explicitCoverUriString.isNullOrBlank() &&
+                    !CoverCache.hasOnlineCover(context, series.id) &&
+                    !prefs.isInCoverNegativeCooldown(series.id)
+            }
+        }
+        if (candidates.isEmpty()) return
+
+        _uiState.update { it.copy(isFetchingCovers = true) }
+        try {
+            for ((index, series) in candidates.withIndex()) {
+                if (!kotlinx.coroutines.currentCoroutineContext().isActive) break
+                if (index > 0) {
+                    delay(COVER_FETCH_PACE_MS)
+                }
+                val savedPath = withContext(Dispatchers.IO) {
+                    val bytes = OnlineCoverFetcher.fetchCoverBytesForTitle(series.title)
+                    if (bytes != null) {
+                        CoverCache.saveOnlineCover(context, series.id, bytes)?.absolutePath
+                    } else {
+                        prefs.markCoverFetchFailed(series.id)
+                        null
+                    }
+                }
+                if (savedPath != null && kotlinx.coroutines.currentCoroutineContext().isActive) {
+                    updateSeriesCoverPath(series.id, savedPath)
+                }
+            }
+        } finally {
+            _uiState.update { it.copy(isFetchingCovers = false) }
+        }
+    }
+
+    private fun updateSeriesCoverPath(seriesId: String, newCoverPath: String) {
+        _uiState.update { state ->
+            val updatedSeries = state.allSeries.map { series ->
+                if (series.id == seriesId) {
+                    series.copy(
+                        cachedCoverPath = newCoverPath,
+                        coverRevision = series.coverRevision + 1
+                    )
+                } else {
+                    series
+                }
+            }
+            state.copy(
+                allSeries = updatedSeries,
+                updateSections = buildUpdates(updatedSeries)
+            )
         }
     }
 
@@ -231,11 +358,16 @@ class KomaViewModel(application: Application) : AndroidViewModel(application) {
                         seriesId = series.id,
                         seriesTitle = series.title,
                         seriesCoverPath = series.cachedCoverPath,
+                        seriesCoverRevision = series.coverRevision,
                         chapter = chapter
                     )
                 )
             }
         }
         return groupUpdatesByRecency(entries)
+    }
+
+    companion object {
+        private const val COVER_FETCH_PACE_MS = 300L
     }
 }

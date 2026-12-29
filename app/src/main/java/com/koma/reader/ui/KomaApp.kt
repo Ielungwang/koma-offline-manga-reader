@@ -141,6 +141,9 @@ fun KomaApp(
                     },
                     onMarkAllRead = { markRead ->
                         viewModel.markAllChaptersInSeries(series.id, markRead)
+                    },
+                    onRefreshCover = {
+                        viewModel.refetchSeriesCover(series.id)
                     }
                 )
             } else {
@@ -176,6 +179,10 @@ fun KomaApp(
                                 onSortChange = viewModel::setSort,
                                 onChooseFolder = onPickRootFolder,
                                 onOpenDefaultReadingMode = { showDefaultModeDialog = true },
+                                onToggleAutoFetchCovers = {
+                                    viewModel.setAutoFetchCovers(!uiState.autoFetchCovers)
+                                },
+                                onRefreshCovers = viewModel::refreshOnlineCovers,
                                 onRefresh = viewModel::refreshLibrary,
                                 onOpenSeries = { seriesId ->
                                     currentRoute = KomaRoute.SeriesDetail(seriesId)
@@ -188,6 +195,10 @@ fun KomaApp(
                                 uiState = uiState,
                                 onChooseFolder = onPickRootFolder,
                                 onOpenDefaultReadingMode = { showDefaultModeDialog = true },
+                                onToggleAutoFetchCovers = {
+                                    viewModel.setAutoFetchCovers(!uiState.autoFetchCovers)
+                                },
+                                onRefreshCovers = viewModel::refreshOnlineCovers,
                                 onRefresh = viewModel::refreshLibrary,
                                 onOpenSeries = { seriesId ->
                                     currentRoute = KomaRoute.SeriesDetail(seriesId)

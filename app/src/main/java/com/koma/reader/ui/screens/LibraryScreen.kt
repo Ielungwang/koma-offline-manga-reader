@@ -79,6 +79,8 @@ fun LibraryScreen(
     onSortChange: (LibrarySort) -> Unit,
     onChooseFolder: () -> Unit,
     onOpenDefaultReadingMode: () -> Unit,
+    onToggleAutoFetchCovers: () -> Unit,
+    onRefreshCovers: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSeries: (String) -> Unit
 ) {
@@ -164,6 +166,29 @@ fun LibraryScreen(
                             onClick = {
                                 showOverflowMenu = false
                                 onOpenDefaultReadingMode()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (uiState.autoFetchCovers) {
+                                        "Auto-Fetch Covers: ON"
+                                    } else {
+                                        "Auto-Fetch Covers: OFF"
+                                    },
+                                    color = if (uiState.autoFetchCovers) AccentLavender else TextPrimary
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                onToggleAutoFetchCovers()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Refresh Covers", color = TextPrimary) },
+                            onClick = {
+                                showOverflowMenu = false
+                                onRefreshCovers()
                             }
                         )
                         DropdownMenuItem(
@@ -319,6 +344,7 @@ private fun SeriesCoverCard(
         LocalCoverImage(
             coverPath = series.cachedCoverPath,
             contentDescription = series.title,
+            coverRevision = series.coverRevision,
             modifier = Modifier.fillMaxSize()
         )
 
